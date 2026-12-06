@@ -1,11 +1,11 @@
 {
-  "version": "1.0.0",
+  "version": "1.0.1",
   "rc": 1,
-  "branch": "rc/1.0.0-rc.1",
-  "baseMaster": "14d84d5ef9510755263f12b802e95f6d3445b116",
-  "tasks": [1854],
+  "branch": "rc/1.0.1-rc.1",
+  "baseMaster": "6cbd5e6a3f8a186d4c16ecde6076d7bb815c42c7",
+  "tasks": [1859],
   "frozen": true,
   "repositories": {
-    "ControleOnline/healthcheck-sdk": "9606dd4d7cbeeda2f0b1c190cd74424398b16cfe"
+    "ControleOnline/healthcheck-sdk": "74246a3969ca3037e3fce664ead180d5321e7d97"
   }
 }
