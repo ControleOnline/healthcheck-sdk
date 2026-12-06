@@ -27,6 +27,15 @@ final class BundleTest extends WebTestCase
         $this->assertMatchesSchema('health', $report);
     }
 
+    public function testUnsetVersionEnvFallsBackToUnknown(): void
+    {
+        $client = static::createClient(['environment' => 'noversion']);
+        $client->request('GET', '/health');
+
+        self::assertResponseIsSuccessful();
+        self::assertSame('unknown', json_decode((string) $client->getResponse()->getContent(), true)['version']);
+    }
+
     public function testCommandIsRegistered(): void
     {
         self::bootKernel();
