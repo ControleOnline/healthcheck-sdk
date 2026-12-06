@@ -27,7 +27,9 @@ final class TestKernel extends Kernel
     protected function configureContainer(ContainerConfigurator $container): void
     {
         $container->extension('framework', ['test' => true, 'secret' => 'test', 'http_method_override' => false]);
-        $container->extension('healthcheck', ['version' => '3.1.4', 'register_on_terminate' => false]);
+        // Environment "noversion" keeps the default version (%env(default::HEALTHCHECK_VERSION)%), unset in tests.
+        $config = 'noversion' === $this->environment ? [] : ['version' => '3.1.4'];
+        $container->extension('healthcheck', $config + ['register_on_terminate' => false]);
         $container->services()->set(AlwaysOkCheck::class)->autoconfigure();
     }
 
