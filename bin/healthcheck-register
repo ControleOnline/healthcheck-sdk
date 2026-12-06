@@ -1,0 +1,35 @@
+#!/usr/bin/env php
+<?php
+
+// vendor/bin/healthcheck-register [--force] [--state=var/healthcheck-registration.json]
+// Registers the application in the monitors listed in HEALTHCHECK_MONITORS (environment variables).
+// Always exits 0: a monitor that is down must not break a deploy.
+
+foreach ([__DIR__ . '/../vendor/autoload.php', __DIR__ . '/../../../autoload.php'] as $autoload) {
+    if (is_file($autoload)) {
+        require $autoload;
+        break;
+    }
+}
+
+use ControleOnline\Healthcheck\Config;
+use ControleOnline\Healthcheck\Registration\Registrar;
+use ControleOnline\Healthcheck\Registration\RegistrationScheduler;
+
+$options = getopt('', ['force', 'state:']);
+$state = $options['state'] ?? (getcwd() . '/var/healthcheck-registration.json');
+$config = Config::fromEnv();
+
+if (!$config->canRegister()) {
+    fwrite(STDERR, "HEALTHCHECK_MONITORS, HEALTHCHECK_TOKEN, HEALTHCHECK_URL and HEALTHCHECK_CLIENT are required.\n");
+    exit(0);
+}
+
+$results = (new RegistrationScheduler(new Registrar(), $state))->registerIfDue($config, isset($options['force']));
+if (!$results) {
+    echo "Nothing due.\n";
+}
+foreach ($results as $monitor => $result) {
+    echo $monitor, ': ', $result->ok ? 'registered' : 'failed (' . $result->error . ')', "\n";
+}
+exit(0);
