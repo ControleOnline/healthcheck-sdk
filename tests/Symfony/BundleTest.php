@@ -1,0 +1,37 @@
+<?php
+
+namespace ControleOnline\Healthcheck\Tests\Symfony;
+
+use ControleOnline\Healthcheck\Tests\SchemaAssertions;
+use Symfony\Bundle\FrameworkBundle\Test\WebTestCase;
+
+final class BundleTest extends WebTestCase
+{
+    use SchemaAssertions;
+
+    protected static function getKernelClass(): string
+    {
+        return TestKernel::class;
+    }
+
+    public function testHealthRouteAnswersContractWithCustomCheck(): void
+    {
+        $client = static::createClient();
+        $client->request('GET', '/health');
+
+        self::assertResponseIsSuccessful();
+        self::assertResponseHeaderSame('Cache-Control', 'no-store, private');
+        $report = json_decode((string) $client->getResponse()->getContent(), true);
+        self::assertSame('3.1.4', $report['version']);
+        self::assertSame('ok', $report['checks']['always']['status']);
+        $this->assertMatchesSchema('health', $report);
+    }
+
+    public function testCommandIsRegistered(): void
+    {
+        self::bootKernel();
+        $application = new \Symfony\Bundle\FrameworkBundle\Console\Application(self::$kernel);
+
+        self::assertTrue($application->has('healthcheck:register'));
+    }
+}
