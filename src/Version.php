@@ -5,7 +5,7 @@ namespace ControleOnline\Healthcheck;
 final class Version
 {
     /** Bumped on each release; sent in the registration payload. */
-    public const SDK = '1.0.0';
+    public const SDK = '1.0.1';
 
     /** Version of the JSON contract (schema/*.schema.json). */
     public const CONTRACT = '1';
