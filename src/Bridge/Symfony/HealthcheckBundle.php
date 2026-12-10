@@ -4,6 +4,8 @@ namespace ControleOnline\Healthcheck\Bridge\Symfony;
 
 use ControleOnline\Healthcheck\Check\CheckInterface;
 use ControleOnline\Healthcheck\Check\DbalConnectionCheck;
+use ControleOnline\Healthcheck\Metrics\MetricsConfig;
+use ControleOnline\Healthcheck\Metrics\MetricsStore;
 use ControleOnline\Healthcheck\Metrics\SystemMetrics;
 use ControleOnline\Healthcheck\Registration\Registrar;
 use ControleOnline\Healthcheck\Registration\RegistrationScheduler;
@@ -24,6 +26,8 @@ use function Symfony\Component\DependencyInjection\Loader\Configurator\tagged_it
  *   healthcheck: { resource: '@HealthcheckBundle/config/routes.php' }
  *   # config/packages/healthcheck.yaml (all optional)
  *   healthcheck: { version: '1.2.3', doctrine_connections: [default] }
+ *   # healthcheck.json in the project root (optional): disk and log folders shown by /health
+ *   # cron, every minute: bin/console healthcheck:metrics
  */
 final class HealthcheckBundle extends AbstractBundle
 {
@@ -40,8 +44,13 @@ final class HealthcheckBundle extends AbstractBundle
         $definition->rootNode()
             ->children()
                 ->scalarNode('version')->defaultValue('%env(default::HEALTHCHECK_VERSION)%')->info('Application version shown in the report.')->end()
-                ->booleanNode('metrics')->defaultTrue()->info('Include memory, CPU load and disk when readable.')->end()
-                ->scalarNode('disk_path')->defaultValue('%kernel.project_dir%')->end()
+                ->booleanNode('metrics')->defaultTrue()->info('Include server metrics (host, memory, CPU, disk, logs).')->end()
+                ->scalarNode('config_file')->defaultValue('%kernel.project_dir%/healthcheck.json')->info('JSON with the disk and log folders to measure (schema/config.schema.json).')->end()
+                ->scalarNode('disk_path')->defaultValue('%kernel.project_dir%')->info('Disk measured when config_file does not set "disk".')->end()
+                ->arrayNode('logs')->useAttributeAsKey('name')->scalarPrototype()->end()->defaultValue(['app' => '%kernel.logs_dir%'])->info('Logs (name => folder or file) when config_file does not set "logs".')->end()
+                ->scalarNode('metrics_file')->defaultValue('%kernel.project_dir%/var/healthcheck-metrics.json')->info('Snapshot written by healthcheck:metrics and read by /health.')->end()
+                ->integerNode('metrics_interval')->defaultValue(MetricsStore::DEFAULT_INTERVAL)->min(10)->info('Minimum seconds between collections.')->end()
+                ->booleanNode('refresh_on_request')->defaultTrue()->info('When the snapshot is missing or stale, /health may trigger one locked collection per interval.')->end()
                 ->arrayNode('doctrine_connections')->scalarPrototype()->end()->info('DBAL connections checked with SELECT 1 (critical).')->end()
                 ->booleanNode('register_on_terminate')->defaultTrue()->info('Self-register in the monitors after responses, when due.')->end()
                 ->scalarNode('state_file')->defaultValue('%kernel.project_dir%/var/healthcheck-registration.json')->end()
@@ -54,7 +63,14 @@ final class HealthcheckBundle extends AbstractBundle
         $builder->registerForAutoconfiguration(CheckInterface::class)->addTag('controleonline.healthcheck.check');
 
         $services = $container->services();
-        $services->set('controleonline.healthcheck.metrics', SystemMetrics::class)->args([$config['disk_path']]);
+        $services->set('controleonline.healthcheck.metrics_config', MetricsConfig::class)
+            ->factory([MetricsConfig::class, 'fromFile'])
+            ->args([$config['config_file'], $config['disk_path'], $config['logs']]);
+        $services->set('controleonline.healthcheck.collector', SystemMetrics::class)
+            ->factory([SystemMetrics::class, 'fromConfig'])
+            ->args([service('controleonline.healthcheck.metrics_config')]);
+        $services->set('controleonline.healthcheck.metrics', MetricsStore::class)
+            ->args([service('controleonline.healthcheck.collector'), $config['metrics_file'], $config['metrics_interval'], $config['refresh_on_request']]);
         $services->set('controleonline.healthcheck.factory', HealthcheckFactory::class)
             ->args([
                 $config['version'],
@@ -72,6 +88,9 @@ final class HealthcheckBundle extends AbstractBundle
         if (class_exists(\Symfony\Component\Console\Command\Command::class)) {
             $services->set(RegisterCommand::class)
                 ->args([service('controleonline.healthcheck.scheduler')])
+                ->tag('console.command');
+            $services->set(MetricsCommand::class)
+                ->args([service('controleonline.healthcheck.metrics')])
                 ->tag('console.command');
         }
         if ($config['register_on_terminate']) {

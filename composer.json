@@ -31,7 +31,7 @@
     "autoload-dev": {
         "psr-4": {"ControleOnline\\Healthcheck\\Tests\\": "tests/"}
     },
-    "bin": ["bin/healthcheck-register"],
+    "bin": ["bin/healthcheck-register", "bin/healthcheck-metrics"],
     "minimum-stability": "stable",
     "config": {"sort-packages": true}
 }
