@@ -42,5 +42,25 @@ final class BundleTest extends WebTestCase
         $application = new \Symfony\Bundle\FrameworkBundle\Console\Application(self::$kernel);
 
         self::assertTrue($application->has('healthcheck:register'));
+        self::assertTrue($application->has('healthcheck:metrics'));
+    }
+
+    public function testMetricsCommandWritesTheSnapshotReadByHealth(): void
+    {
+        self::bootKernel();
+        $application = new \Symfony\Bundle\FrameworkBundle\Console\Application(self::$kernel);
+        $tester = new \Symfony\Component\Console\Tester\CommandTester($application->find('healthcheck:metrics'));
+        $tester->execute(['--force' => true]);
+        self::assertStringContainsString('Metrics collected.', $tester->getDisplay());
+        self::assertFileExists(self::$kernel->getProjectDir() . '/var/healthcheck-metrics.json');
+        self::ensureKernelShutdown();
+
+        $client = static::createClient();
+        $client->request('GET', '/health');
+        $report = json_decode((string) $client->getResponse()->getContent(), true);
+        self::assertSame('1.1', $report['contract']);
+        self::assertNotNull($report['collected_at']);
+        self::assertArrayHasKey('app', $report['logs']['items']);
+        $this->assertMatchesSchema('health', $report);
     }
 }

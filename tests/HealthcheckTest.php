@@ -3,6 +3,7 @@
 namespace ControleOnline\Healthcheck\Tests;
 
 use ControleOnline\Healthcheck\Healthcheck;
+use ControleOnline\Healthcheck\Metrics\MetricsStore;
 use ControleOnline\Healthcheck\Metrics\SystemMetrics;
 use PHPUnit\Framework\TestCase;
 
@@ -44,37 +45,50 @@ final class HealthcheckTest extends TestCase
         self::assertSame('degraded', $report['status']);
     }
 
-    public function testMetricsAreOmittedWhenUnavailable(): void
+    public function testUnavailableMetricsAreNullNeverErrors(): void
     {
         $metrics = new class extends SystemMetrics {
             protected function memory(): ?array { return null; }
             protected function cpu(): ?array { throw new \RuntimeException('blocked'); }
             protected function disk(): ?array { return null; }
         };
-        $report = (new Healthcheck('1', $metrics))->report();
+        $file = sys_get_temp_dir() . '/hc-test-' . uniqid() . '.json';
+        $report = (new Healthcheck('1', new MetricsStore($metrics, $file)))->report();
+        @unlink($file);
+        @unlink($file . '.lock');
 
-        self::assertSame(['status', 'version', 'timestamp'], array_keys($report));
+        self::assertSame('1.1', $report['contract']);
+        self::assertNull($report['cpu']['load_1m']);
+        self::assertNull($report['memory']['process_bytes']);
+        self::assertNull($report['disk']['total_bytes']);
+        self::assertNotNull($report['collected_at']);
+        self::assertSame(0, $report['collected_age_seconds']);
         $this->assertMatchesSchema('health', $report);
     }
 
     public function testNoPathsInReport(): void
     {
-        $json = json_encode((new Healthcheck('1', new SystemMetrics(__DIR__)))->report());
+        $dir = sys_get_temp_dir() . '/hc-secret-folder-' . uniqid();
+        mkdir($dir);
+        file_put_contents($dir . '/app.log', str_repeat('x', 10));
+        $file = $dir . '/metrics.json';
+        $collector = new SystemMetrics(__DIR__, ['app' => $dir]);
+        $json = (string) json_encode((new Healthcheck('1', new MetricsStore($collector, $file)))->report());
+        array_map('unlink', glob($dir . '/*'));
+        rmdir($dir);
 
-        self::assertStringNotContainsString(str_replace('\\', '/', __DIR__), str_replace('\\\\', '/', (string) $json));
-        self::assertStringNotContainsString('PHP_VERSION', (string) $json);
-        self::assertStringNotContainsString(PHP_VERSION, (string) $json);
+        self::assertStringNotContainsString('hc-secret-folder', $json);
+        self::assertStringNotContainsString('app.log', $json);
+        self::assertStringNotContainsString(str_replace('\\', '/', __DIR__), str_replace('\\\\', '/', $json));
+        self::assertStringNotContainsString(PHP_VERSION, $json);
+        self::assertStringNotContainsString('"raw"', $json);
     }
 
-    public function testMeminfoIsParsedWhenReadable(): void
+    public function testWithoutMetricsTheBlocksAreLeftOut(): void
     {
-        $file = tempnam(sys_get_temp_dir(), 'meminfo');
-        file_put_contents($file, "MemTotal:        2048 kB\nMemFree:         100 kB\nMemAvailable:    1024 kB\n");
-        $report = (new Healthcheck('1', new SystemMetrics(null, $file)))->report();
-        unlink($file);
+        $report = (new Healthcheck('1', null))->report();
 
-        self::assertSame(2048 * 1024, $report['memory']['system_total_bytes']);
-        self::assertSame(1024 * 1024, $report['memory']['system_available_bytes']);
+        self::assertSame(['status', 'version', 'timestamp', 'contract'], array_keys($report));
     }
 
     public function testInvalidCheckNameIsRejected(): void
