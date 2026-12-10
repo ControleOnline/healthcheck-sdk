@@ -4,7 +4,7 @@ namespace ControleOnline\Healthcheck\Bridge\Symfony;
 
 use ControleOnline\Healthcheck\Check\CheckInterface;
 use ControleOnline\Healthcheck\Healthcheck;
-use ControleOnline\Healthcheck\Metrics\SystemMetrics;
+use ControleOnline\Healthcheck\Metrics\MetricsStore;
 
 final class HealthcheckFactory
 {
@@ -12,7 +12,7 @@ final class HealthcheckFactory
     public function __construct(
         // null when HEALTHCHECK_VERSION is not set (%env(default::...)% resolves to null).
         private readonly ?string $version,
-        private readonly ?SystemMetrics $metrics,
+        private readonly ?MetricsStore $metrics,
         private readonly iterable $checks,
     ) {
     }

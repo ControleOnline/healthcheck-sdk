@@ -2,6 +2,7 @@
 
 namespace ControleOnline\Healthcheck;
 
+use ControleOnline\Healthcheck\Metrics\MetricsStore;
 use ControleOnline\Healthcheck\Metrics\SystemMetrics;
 
 /**
@@ -10,6 +11,9 @@ use ControleOnline\Healthcheck\Metrics\SystemMetrics;
  * Checks are callables returning true/false or a status string ("ok", "degraded", "down").
  * A failing critical check makes the service "down"; a failing non-critical one makes it "degraded".
  * Exceptions thrown by checks are caught and never exposed (messages may contain secrets or paths).
+ *
+ * Server metrics come from a MetricsStore snapshot (collected at most once a minute, never per request);
+ * the report carries collected_at and collected_age_seconds so the monitor can tell stale data.
  */
 final class Healthcheck
 {
@@ -20,10 +24,14 @@ final class Healthcheck
     /** @var array<string, array{0: callable(): (bool|string), 1: bool}> */
     private array $checks = [];
 
+    private readonly ?MetricsStore $metrics;
+
+    /** @param MetricsStore|SystemMetrics|null $metrics null leaves the server metrics out of the report */
     public function __construct(
         private readonly string $version,
-        private readonly ?SystemMetrics $metrics = new SystemMetrics(),
+        MetricsStore|SystemMetrics|null $metrics = new MetricsStore(),
     ) {
+        $this->metrics = $metrics instanceof SystemMetrics ? new MetricsStore($metrics) : $metrics;
     }
 
     /** @param callable(): (bool|string) $check */
@@ -67,12 +75,20 @@ final class Healthcheck
             'status' => $status,
             'version' => $this->version,
             'timestamp' => gmdate('Y-m-d\TH:i:s\Z'),
+            'contract' => Version::CONTRACT,
         ];
         if ($checks) {
             $report['checks'] = $checks;
         }
         if (null !== $this->metrics) {
-            foreach ($this->metrics->collect() as $key => $value) {
+            try {
+                $snapshot = $this->metrics->read();
+            } catch (\Throwable) {
+                $snapshot = ['collected_at' => null, 'collected_age_seconds' => null, 'metrics' => MetricsStore::empty()];
+            }
+            $report['collected_at'] = $snapshot['collected_at'];
+            $report['collected_age_seconds'] = $snapshot['collected_age_seconds'];
+            foreach ($snapshot['metrics'] as $key => $value) {
                 $report[$key] = $value;
             }
         }
