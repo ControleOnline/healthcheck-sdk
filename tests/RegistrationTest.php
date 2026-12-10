@@ -2,6 +2,9 @@
 
 namespace ControleOnline\Healthcheck\Tests;
 
+// Carregado direto: quem roda os testes a partir de vendor/ não tem o autoload-dev do pacote.
+require_once __DIR__ . '/SchemaAssertions.php';
+
 use ControleOnline\Healthcheck\Config;
 use ControleOnline\Healthcheck\Registration\Registrar;
 use ControleOnline\Healthcheck\Registration\RegistrationScheduler;
