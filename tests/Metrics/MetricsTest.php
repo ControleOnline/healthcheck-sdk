@@ -37,7 +37,8 @@ final class MetricsTest extends TestCase
         file_put_contents($p . '/cpuinfo', "processor\t: 0\nprocessor\t: 1\n");
         file_put_contents($p . '/uptime', "12345.67 100.00\n");
         file_put_contents($p . '/stat', "cpu  $user 0 0 $idle $iowait 0 0 0 0 0\ncpu0 1 2 3 4\n");
-        file_put_contents($p . '/diskstats', "   7       0 loop0 1 0 8 0 0 0 0 0 0 0 0\n   8       0 sda 10 0 $readSectors 5 20 0 $writeSectors 9 0 $busyMs 0\n   8       1 sda1 1 0 2 0 0 0 0 0 0 0 0\n");
+        // Major 250 (no real device): the fixture folder's own device is not listed, so the physical disks are summed.
+        file_put_contents($p . '/diskstats', " 250       0 loop0 1 0 8 0 0 0 0 0 0 0 0\n 250       16 sda 10 0 $readSectors 5 20 0 $writeSectors 9 0 $busyMs 0\n 250       17 sda1 1 0 2 0 0 0 0 0 0 0 0\n");
     }
 
     public function testCollectsFromProcAndComputesRatesSinceThePreviousCollection(): void
@@ -66,6 +67,22 @@ final class MetricsTest extends TestCase
         self::assertEqualsWithDelta(2000 * 512 / 10, $second['disk']['read_bytes_per_second'], 200);
         self::assertSame(0, $second['disk']['write_bytes_per_second']);
         self::assertEqualsWithDelta(50.0, $second['disk']['busy_percent'], 0.5);
+    }
+
+    public function testDiskIoPrefersTheDeviceOfTheMeasuredPath(): void
+    {
+        $dev = (int) stat($this->dir)['dev'];
+        if ('Linux' !== PHP_OS_FAMILY || $dev <= 0) {
+            self::markTestSkipped('Device numbers from stat() follow the Linux encoding only on Linux.');
+        }
+        $major = (($dev >> 8) & 0xfff) | (($dev >> 32) & ~0xfff);
+        $minor = ($dev & 0xff) | (($dev >> 12) & ~0xff);
+        $this->proc(1, 1, 1, 0, 0, 0);
+        file_put_contents($this->dir . '/proc/diskstats', " 250 0 sda 1 0 100 0 1 0 100 0 0 0 0\n $major $minor dm-7 1 0 6 0 1 0 8 0 0 0 0\n");
+        $disk = (new SystemMetrics($this->dir, [], 2000, $this->dir . '/proc'))->collect()['disk'];
+
+        self::assertSame(6 * 512, $disk['read_bytes']);
+        self::assertSame(8 * 512, $disk['write_bytes']);
     }
 
     public function testLogsAreSizedByNameWithoutPaths(): void
