@@ -2,6 +2,9 @@
 
 namespace ControleOnline\Healthcheck\Tests\Symfony;
 
+// Carregado direto: quem roda os testes a partir de vendor/ não tem o autoload-dev do pacote.
+require_once __DIR__ . '/../SchemaAssertions.php';
+
 use ControleOnline\Healthcheck\Tests\SchemaAssertions;
 use Symfony\Bundle\FrameworkBundle\Test\WebTestCase;
 
