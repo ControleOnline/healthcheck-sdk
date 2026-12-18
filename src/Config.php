@@ -12,6 +12,9 @@ namespace ControleOnline\Healthcheck;
  * HEALTHCHECK_CLIENT       client identifier in the monitors (company identifier)
  * HEALTHCHECK_VERSION      application version (optional)
  * HEALTHCHECK_ENVIRONMENT  production, staging... (optional)
+ * HEALTHCHECK_ERRORS_500        1 = record only the date/time of each HTTP 500 and show it in /health as errors_500 (default off)
+ * HEALTHCHECK_ERRORS_500_MAX    how many to keep (default 20)
+ * HEALTHCHECK_ERRORS_500_HOURS  how long to keep them (default 24)
  */
 final class Config
 {
