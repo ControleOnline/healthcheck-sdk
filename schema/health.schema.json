@@ -50,6 +50,16 @@
       "minimum": 0,
       "description": "Age of the server metrics when the response was built. null = never collected."
     },
+    "errors_500": {
+      "type": "object",
+      "description": "Only present when the application turned HEALTHCHECK_ERRORS_500 on. Dates/times (UTC, newest first) of the latest HTTP 500 responses, bounded by count and age. Never any detail of the error.",
+      "required": ["count", "last"],
+      "properties": {
+        "count": {"type": "integer", "minimum": 0, "maximum": 200},
+        "last": {"type": "array", "maxItems": 200, "items": {"type": "string", "format": "date-time"}}
+      },
+      "additionalProperties": false
+    },
     "checks": {
       "type": "object",
       "propertyNames": {

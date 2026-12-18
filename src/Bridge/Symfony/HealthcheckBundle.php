@@ -4,6 +4,7 @@ namespace ControleOnline\Healthcheck\Bridge\Symfony;
 
 use ControleOnline\Healthcheck\Check\CheckInterface;
 use ControleOnline\Healthcheck\Check\DbalConnectionCheck;
+use ControleOnline\Healthcheck\Errors\ErrorLog;
 use ControleOnline\Healthcheck\Metrics\MetricsConfig;
 use ControleOnline\Healthcheck\Metrics\MetricsStore;
 use ControleOnline\Healthcheck\Metrics\SystemMetrics;
@@ -53,6 +54,7 @@ final class HealthcheckBundle extends AbstractBundle
                 ->booleanNode('refresh_on_request')->defaultTrue()->info('When the snapshot is missing or stale, /health may trigger one locked collection per interval.')->end()
                 ->arrayNode('doctrine_connections')->scalarPrototype()->end()->info('DBAL connections checked with SELECT 1 (critical).')->end()
                 ->booleanNode('register_on_terminate')->defaultTrue()->info('Self-register in the monitors after responses, when due.')->end()
+                ->scalarNode('errors_file')->defaultValue('%kernel.project_dir%/var/healthcheck-errors.json')->info('Local list of 500 dates/times (only used when HEALTHCHECK_ERRORS_500=1).')->end()
                 ->scalarNode('state_file')->defaultValue('%kernel.project_dir%/var/healthcheck-registration.json')->end()
             ->end();
     }
@@ -71,11 +73,16 @@ final class HealthcheckBundle extends AbstractBundle
             ->args([service('controleonline.healthcheck.metrics_config')]);
         $services->set('controleonline.healthcheck.metrics', MetricsStore::class)
             ->args([service('controleonline.healthcheck.collector'), $config['metrics_file'], $config['metrics_interval'], $config['refresh_on_request']]);
+        // Opt-in via env HEALTHCHECK_ERRORS_500=1 (off by default, read at runtime): records only the date/time of each 500.
+        $services->set(Record500Listener::class)
+            ->args([$config['errors_file']])
+            ->tag('kernel.event_listener', ['event' => 'kernel.response']);
         $services->set('controleonline.healthcheck.factory', HealthcheckFactory::class)
             ->args([
                 $config['version'],
                 $config['metrics'] ? service('controleonline.healthcheck.metrics') : null,
                 tagged_iterator('controleonline.healthcheck.check'),
+                $config['errors_file'],
             ]);
         $services->set(HealthController::class)
             ->args([service('controleonline.healthcheck.factory')])
