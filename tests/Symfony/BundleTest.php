@@ -66,4 +66,39 @@ final class BundleTest extends WebTestCase
         self::assertArrayHasKey('app', $report['logs']['items']);
         $this->assertMatchesSchema('health', $report);
     }
+
+    public function testErrors500AreOffByDefaultAndRecordedWhenEnabled(): void
+    {
+        $client = static::createClient();
+        $client->request('GET', '/health');
+        self::assertArrayNotHasKey('errors_500', json_decode((string) $client->getResponse()->getContent(), true));
+        static::ensureKernelShutdown();
+
+        $file = sys_get_temp_dir() . '/healthcheck-sdk-kernel/var/healthcheck-errors.json';
+        @unlink($file);
+        putenv('HEALTHCHECK_ERRORS_500=1');
+        try {
+            $client = static::createClient();
+            $kernel = static::getContainer()->get('kernel');
+            $dispatcher = static::getContainer()->get('event_dispatcher');
+            foreach ([500, 404, 503] as $code) {
+                $dispatcher->dispatch(new \Symfony\Component\HttpKernel\Event\ResponseEvent(
+                    $kernel,
+                    \Symfony\Component\HttpFoundation\Request::create('/secret/route?token=abc'),
+                    \Symfony\Component\HttpKernel\HttpKernelInterface::MAIN_REQUEST,
+                    new \Symfony\Component\HttpFoundation\Response('boom password', $code),
+                ), 'kernel.response');
+            }
+            $client->request('GET', '/health');
+            $body = (string) $client->getResponse()->getContent();
+            $report = json_decode($body, true);
+            self::assertSame(1, $report['errors_500']['count']);
+            self::assertStringNotContainsString('secret', $body);
+            self::assertStringNotContainsString('password', $body);
+            $this->assertMatchesSchema('health', $report);
+        } finally {
+            putenv('HEALTHCHECK_ERRORS_500');
+            @unlink($file);
+        }
+    }
 }

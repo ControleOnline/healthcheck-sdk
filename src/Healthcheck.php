@@ -2,6 +2,7 @@
 
 namespace ControleOnline\Healthcheck;
 
+use ControleOnline\Healthcheck\Errors\ErrorLog;
 use ControleOnline\Healthcheck\Metrics\MetricsStore;
 use ControleOnline\Healthcheck\Metrics\SystemMetrics;
 
@@ -30,6 +31,7 @@ final class Healthcheck
     public function __construct(
         private readonly string $version,
         MetricsStore|SystemMetrics|null $metrics = new MetricsStore(),
+        private readonly ?ErrorLog $errors = null,
     ) {
         $this->metrics = $metrics instanceof SystemMetrics ? new MetricsStore($metrics) : $metrics;
     }
@@ -91,6 +93,11 @@ final class Healthcheck
             foreach ($snapshot['metrics'] as $key => $value) {
                 $report[$key] = $value;
             }
+        }
+
+        if (null !== $this->errors) {
+            // Only dates/times of the latest 500s; see ErrorLog. Absent when the feature is off.
+            $report['errors_500'] = $this->errors->report();
         }
 
         return $report;
