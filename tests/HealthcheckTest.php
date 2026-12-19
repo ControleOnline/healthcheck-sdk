@@ -91,7 +91,9 @@ final class HealthcheckTest extends TestCase
     {
         $report = (new Healthcheck('1', null))->report();
 
-        self::assertSame(['status', 'version', 'timestamp', 'contract'], array_keys($report));
+        self::assertSame(['status', 'version', 'timestamp', 'contract', 'duration_ms', 'request_duration_ms'], array_keys($report));
+        self::assertIsInt($report['duration_ms']);
+        self::assertNull($report['request_duration_ms']); // CLI: no web request
     }
 
     public function testInvalidCheckNameIsRejected(): void

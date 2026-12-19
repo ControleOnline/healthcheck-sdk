@@ -16,12 +16,14 @@ final class HealthcheckFactory
         private readonly ?MetricsStore $metrics,
         private readonly iterable $checks,
         private readonly ?string $errorsFile = null,
+        // true: /health only reads the metrics snapshot; RefreshMetricsOnTerminateListener refreshes it.
+        private readonly bool $deferMetricsRefresh = false,
     ) {
     }
 
     public function create(): Healthcheck
     {
-        $healthcheck = new Healthcheck(null !== $this->version && '' !== $this->version ? $this->version : 'unknown', $this->metrics, null !== $this->errorsFile ? ErrorLog::fromEnv($this->errorsFile) : null);
+        $healthcheck = new Healthcheck(null !== $this->version && '' !== $this->version ? $this->version : 'unknown', $this->metrics, null !== $this->errorsFile ? ErrorLog::fromEnv($this->errorsFile) : null, $this->deferMetricsRefresh);
         foreach ($this->checks as $check) {
             $healthcheck->addCheck($check->name(), $check->check(...), $check->critical());
         }

@@ -171,6 +171,68 @@ final class MetricsTest extends TestCase
         $this->assertMatchesSchema('health', $report);
     }
 
+    public function testDeferredRefreshNeverCollectsInsideTheReport(): void
+    {
+        $this->proc(100, 800, 100, 1000, 2000, 1000);
+        $collector = new class(null, [], 2000, '') extends SystemMetrics {
+            public int $calls = 0;
+
+            public function collect(array $previous = []): array
+            {
+                ++$this->calls;
+
+                return parent::collect($previous);
+            }
+        };
+        $file = $this->dir . '/var/healthcheck-metrics.json';
+        // refreshOnRequest stays on: the deferral alone must keep the report from collecting (CON-1256).
+        $store = new MetricsStore($collector, $file);
+        $health = new Healthcheck('1', $store, null, true);
+
+        $empty = $health->report();
+        self::assertSame(0, $collector->calls);
+        self::assertNull($empty['collected_at']);
+        self::assertNull($empty['collect_duration_ms']);
+        $this->assertMatchesSchema('health', $empty);
+
+        // After the response: collects once, then only stat calls while fresh.
+        self::assertTrue($health->refreshMetrics());
+        self::assertFalse($health->refreshMetrics());
+        self::assertSame(1, $collector->calls);
+
+        $report = $health->report();
+        self::assertSame(1, $collector->calls);
+        self::assertNotNull($report['collected_at']);
+        self::assertIsInt($report['collect_duration_ms']);
+        self::assertIsInt($report['duration_ms']);
+        $this->assertMatchesSchema('health', $report);
+
+        // Stale snapshot: the report serves it as is; refreshIfDue collects (unless an attempt is recent).
+        $data = json_decode((string) file_get_contents($file), true);
+        $data['time'] -= 120;
+        file_put_contents($file, json_encode($data));
+        touch($file, time() - 120);
+        touch($file . '.lock', time() - 120);
+        self::assertGreaterThanOrEqual(120, $health->report()['collected_age_seconds']);
+        self::assertSame(1, $collector->calls);
+        self::assertTrue($store->refreshIfDue());
+        self::assertSame(2, $collector->calls);
+        touch($file, time() - 120);
+        self::assertFalse($store->refreshIfDue()); // last attempt < interval ago
+        self::assertSame(2, $collector->calls);
+    }
+
+    public function testSnapshotsFromOlderVersionsStillMatchTheSchema(): void
+    {
+        $file = $this->dir . '/old.json';
+        file_put_contents($file, json_encode(['collected_at' => gmdate('Y-m-d\\TH:i:s') . '+00:00', 'time' => microtime(true), 'metrics' => ['disk' => new \stdClass(), 'logs' => ['total_bytes' => 0, 'items' => new \stdClass()]]]));
+        $report = (new Healthcheck('1', new MetricsStore(new SystemMetrics(), $file, 60, false)))->report();
+
+        self::assertNull($report['collect_duration_ms']);
+        self::assertArrayHasKey('free_bytes', $report['disk']);
+        $this->assertMatchesSchema('health', $report);
+    }
+
     public function testConfigFileFormatAndDefaults(): void
     {
         file_put_contents($this->dir . '/healthcheck.json', json_encode([
