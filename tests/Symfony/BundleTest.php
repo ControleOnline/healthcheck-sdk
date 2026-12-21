@@ -24,10 +24,11 @@ final class BundleTest extends WebTestCase
 
         self::assertResponseIsSuccessful();
         self::assertResponseHeaderSame('Cache-Control', 'no-store, private');
-        $report = json_decode((string) $client->getResponse()->getContent(), true);
+        $body = (string) $client->getResponse()->getContent();
+        $report = json_decode($body, true);
         self::assertSame('3.1.4', $report['version']);
         self::assertSame('ok', $report['checks']['always']['status']);
-        $this->assertMatchesSchema('health', $report);
+        $this->assertJsonMatchesSchema('health', $body);
     }
 
     public function testUnsetVersionEnvFallsBackToUnknown(): void
@@ -60,11 +61,38 @@ final class BundleTest extends WebTestCase
 
         $client = static::createClient();
         $client->request('GET', '/health');
-        $report = json_decode((string) $client->getResponse()->getContent(), true);
+        $body = (string) $client->getResponse()->getContent();
+        $report = json_decode($body, true);
         self::assertSame('1.1', $report['contract']);
         self::assertNotNull($report['collected_at']);
         self::assertArrayHasKey('app', $report['logs']['items']);
-        $this->assertMatchesSchema('health', $report);
+        $this->assertJsonMatchesSchema('health', $body);
+    }
+
+    public function testHealthOnlyReadsTheSnapshotAndRefreshesItAfterTheResponse(): void
+    {
+        $file = sys_get_temp_dir() . '/healthcheck-sdk-kernel/var/healthcheck-metrics.json';
+        @unlink($file);
+        @unlink($file . '.lock');
+
+        $client = static::createClient();
+        $client->request('GET', '/health');
+        $body = (string) $client->getResponse()->getContent();
+        $report = json_decode($body, true);
+        // The response was built without collecting (kernel.terminate runs after it, CON-1256)...
+        self::assertNull($report['collected_at']);
+        self::assertIsInt($report['duration_ms']);
+        self::assertArrayHasKey('request_duration_ms', $report);
+        $this->assertJsonMatchesSchema('health', $body);
+        // ...and the terminate listener wrote the snapshot for the next request.
+        self::assertFileExists($file);
+
+        $client->request('GET', '/health');
+        $body = (string) $client->getResponse()->getContent();
+        $next = json_decode($body, true);
+        self::assertNotNull($next['collected_at']);
+        self::assertIsInt($next['collect_duration_ms']);
+        $this->assertJsonMatchesSchema('health', $body);
     }
 
     public function testErrors500AreOffByDefaultAndRecordedWhenEnabled(): void
@@ -95,7 +123,7 @@ final class BundleTest extends WebTestCase
             self::assertSame(1, $report['errors_500']['count']);
             self::assertStringNotContainsString('secret', $body);
             self::assertStringNotContainsString('password', $body);
-            $this->assertMatchesSchema('health', $report);
+            $this->assertJsonMatchesSchema('health', $body);
         } finally {
             putenv('HEALTHCHECK_ERRORS_500');
             @unlink($file);
