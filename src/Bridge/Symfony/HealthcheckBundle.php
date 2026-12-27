@@ -28,7 +28,8 @@ use function Symfony\Component\DependencyInjection\Loader\Configurator\tagged_it
  *   # config/packages/healthcheck.yaml (all optional)
  *   healthcheck: { version: '1.2.3', doctrine_connections: [default] }
  *   # healthcheck.json in the project root (optional): disk and log folders shown by /health
- *   # cron, every minute: bin/console healthcheck:metrics
+ *   # metrics are refreshed after the /health response (kernel.terminate); optional cron, every minute:
+ *   #   bin/console healthcheck:metrics
  */
 final class HealthcheckBundle extends AbstractBundle
 {
@@ -51,7 +52,8 @@ final class HealthcheckBundle extends AbstractBundle
                 ->arrayNode('logs')->useAttributeAsKey('name')->scalarPrototype()->end()->defaultValue(['app' => '%kernel.logs_dir%'])->info('Logs (name => folder or file) when config_file does not set "logs".')->end()
                 ->scalarNode('metrics_file')->defaultValue('%kernel.project_dir%/var/healthcheck-metrics.json')->info('Snapshot written by healthcheck:metrics and read by /health.')->end()
                 ->integerNode('metrics_interval')->defaultValue(MetricsStore::DEFAULT_INTERVAL)->min(10)->info('Minimum seconds between collections.')->end()
-                ->booleanNode('refresh_on_request')->defaultTrue()->info('When the snapshot is missing or stale, /health may trigger one locked collection per interval.')->end()
+                ->booleanNode('refresh_on_terminate')->defaultTrue()->info('Refresh a stale snapshot after the /health response was sent (kernel.terminate). /health itself never collects.')->end()
+                ->booleanNode('refresh_on_request')->defaultFalse()->info('Legacy: collect inside the /health request when the snapshot is stale (only when refresh_on_terminate is off). A slow disk then delays the response.')->end()
                 ->arrayNode('doctrine_connections')->scalarPrototype()->end()->info('DBAL connections checked with SELECT 1 (critical).')->end()
                 ->booleanNode('register_on_terminate')->defaultTrue()->info('Self-register in the monitors after responses, when due.')->end()
                 ->scalarNode('errors_file')->defaultValue('%kernel.project_dir%/var/healthcheck-errors.json')->info('Local list of 500 dates/times (only used when HEALTHCHECK_ERRORS_500=1).')->end()
@@ -83,6 +85,7 @@ final class HealthcheckBundle extends AbstractBundle
                 $config['metrics'] ? service('controleonline.healthcheck.metrics') : null,
                 tagged_iterator('controleonline.healthcheck.check'),
                 $config['errors_file'],
+                $config['refresh_on_terminate'],
             ]);
         $services->set(HealthController::class)
             ->args([service('controleonline.healthcheck.factory')])
@@ -99,6 +102,11 @@ final class HealthcheckBundle extends AbstractBundle
             $services->set(MetricsCommand::class)
                 ->args([service('controleonline.healthcheck.metrics')])
                 ->tag('console.command');
+        }
+        if ($config['metrics'] && $config['refresh_on_terminate']) {
+            $services->set(RefreshMetricsOnTerminateListener::class)
+                ->args([service('controleonline.healthcheck.metrics')])
+                ->tag('kernel.event_listener', ['event' => 'kernel.terminate']);
         }
         if ($config['register_on_terminate']) {
             $services->set(RegisterOnTerminateListener::class)

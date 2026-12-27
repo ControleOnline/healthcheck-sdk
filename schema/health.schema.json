@@ -50,6 +50,27 @@
       "minimum": 0,
       "description": "Age of the server metrics when the response was built. null = never collected."
     },
+    "collect_duration_ms": {
+      "type": [
+        "integer",
+        "null"
+      ],
+      "minimum": 0,
+      "description": "How long the last metrics collection took on the server (ms). Collection runs after responses, never inside this one. null = never collected or unknown. Present when metrics are on."
+    },
+    "duration_ms": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "Server time spent building this report (checks + reading the metrics snapshot), in ms."
+    },
+    "request_duration_ms": {
+      "type": [
+        "integer",
+        "null"
+      ],
+      "minimum": 0,
+      "description": "Server time from PHP receiving the request until the report was built (framework boot included), in ms. Compare with the monitor's response time to tell server slowness from network problems. null outside a web request."
+    },
     "errors_500": {
       "type": "object",
       "description": "Only present when the application turned HEALTHCHECK_ERRORS_500 on. Dates/times (UTC, newest first) of the latest HTTP 500 responses, bounded by count and age. Never any detail of the error.",

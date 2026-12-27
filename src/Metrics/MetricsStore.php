@@ -11,9 +11,14 @@ namespace ControleOnline\Healthcheck\Metrics;
  * - read() only reads the file. When the file is missing or older than the interval and $refreshOnRequest is
  *   on, it may trigger one refresh — still locked and limited to one attempt per interval, so 500 requests
  *   never mean 500 collections. When collection stops, the stale data keeps being served with its
- *   collected_at, so the monitor sees the age.
+ *   collected_at, so the monitor sees the age. read(false) never collects (used when the refresh runs after
+ *   the response: Symfony kernel.terminate, fastcgi_finish_request).
+ * - refreshIfDue() is the cheap after-response entry point: it only stats files unless a refresh is due.
  *
- * File: {"collected_at": "2026-12-10T12:00:00+00:00", "time": 1765368000.1, "metrics": {...}, "raw": {...}}
+ * Collecting touches the disk (disk_free_space on the measured volume, log scans). On shared hosting that
+ * storage can stall for tens of seconds, so collection must never sit in the path of the health response.
+ *
+ * File: {"collected_at": "2026-12-10T12:00:00+00:00", "time": 1765368000.1, "duration_ms": 12, "metrics": {...}, "raw": {...}}
  * ("raw" holds the counters used for rates in the next collection; it is never returned by the endpoint).
  */
 class MetricsStore
@@ -46,29 +51,67 @@ class MetricsStore
             . substr(md5((string) ($this->collector->diskPath() ?? getcwd())), 0, 12) . '.json';
     }
 
+    public function refreshesOnRequest(): bool
+    {
+        return $this->refreshOnRequest;
+    }
+
     /**
-     * Metrics for the report plus collected_at/collected_age_seconds; null values when never collected.
+     * Metrics for the report plus collected_at/collected_age_seconds/collect_duration_ms; null values when never
+     * collected.
      *
-     * @return array{collected_at: string|null, collected_age_seconds: int|null, metrics: array<string, mixed>}
+     * @param bool|null $refresh null follows $refreshOnRequest; false never collects (only reads the file)
+     *
+     * @return array{collected_at: string|null, collected_age_seconds: int|null, collect_duration_ms: int|null, metrics: array<string, mixed>}
      */
-    public function read(): array
+    public function read(?bool $refresh = null): array
     {
         $snapshot = $this->load();
-        if ($this->refreshOnRequest && (null === $snapshot || $this->age($snapshot) >= $this->interval)) {
+        if (($refresh ?? $this->refreshOnRequest) && (null === $snapshot || $this->age($snapshot) >= $this->interval)) {
             if ($this->refresh()) {
                 $snapshot = $this->load();
             }
         }
 
         if (null === $snapshot) {
-            return ['collected_at' => null, 'collected_age_seconds' => null, 'metrics' => self::empty()];
+            return self::none();
         }
 
         return [
             'collected_at' => $snapshot['collected_at'],
             'collected_age_seconds' => max(0, (int) floor($this->age($snapshot))),
-            'metrics' => $snapshot['metrics'] + self::empty(),
+            'collect_duration_ms' => is_int($snapshot['duration_ms'] ?? null) ? max(0, $snapshot['duration_ms']) : null,
+            'metrics' => self::complete($snapshot['metrics']),
         ];
+    }
+
+    /**
+     * refresh() guarded by file mtimes only: while the snapshot is fresh or the last attempt is recent this costs
+     * two stat calls (no read, no lock). Meant to run after the response was sent. Never throws.
+     */
+    public function refreshIfDue(): bool
+    {
+        $file = $this->file();
+        $lockFile = $file . '.lock';
+        clearstatcache(true, $file);
+        clearstatcache(true, $lockFile);
+        $now = time();
+        $written = @filemtime($file);
+        if (false !== $written && $now - $written < $this->interval) {
+            return false;
+        }
+        $attempt = @filemtime($lockFile);
+        if (false !== $attempt && (int) @filesize($lockFile) > 0 && $now - $attempt < $this->interval) {
+            return false;
+        }
+
+        return $this->refresh();
+    }
+
+    /** What read() returns when nothing was collected yet (or the store failed). */
+    public static function none(): array
+    {
+        return ['collected_at' => null, 'collected_age_seconds' => null, 'collect_duration_ms' => null, 'metrics' => self::empty()];
     }
 
     /**
@@ -108,11 +151,13 @@ class MetricsStore
             fwrite($lock, (string) time());
             fflush($lock);
 
+            $started = microtime(true);
             $metrics = $this->collector->collect(is_array($snapshot['raw'] ?? null) ? $snapshot['raw'] : []);
             $now = microtime(true);
             $data = [
                 'collected_at' => gmdate('Y-m-d\TH:i:s', (int) $now) . '+00:00',
                 'time' => $now,
+                'duration_ms' => (int) round(($now - $started) * 1000),
                 'metrics' => $metrics,
                 'raw' => $this->collector->raw(),
             ];
@@ -138,7 +183,28 @@ class MetricsStore
         return $metrics;
     }
 
-    /** @return array{collected_at: string, time: float, metrics: array<string, mixed>, raw?: array<string, mixed>}|null */
+    /**
+     * Every block with all of its keys, also for snapshots written by older versions (a block decoded from an
+     * empty JSON object comes back as [] and would be sent as a list).
+     *
+     * @param array<string, mixed> $metrics
+     *
+     * @return array<string, mixed>
+     */
+    private static function complete(array $metrics): array
+    {
+        $empty = self::empty();
+        foreach ($empty as $block => $keys) {
+            $metrics[$block] = is_array($metrics[$block] ?? null) ? $metrics[$block] + $keys : $keys;
+        }
+        if (!isset($metrics['logs']['items']) || [] === $metrics['logs']['items'] || !is_array($metrics['logs']['items']) && !$metrics['logs']['items'] instanceof \stdClass) {
+            $metrics['logs']['items'] = new \stdClass();
+        }
+
+        return $metrics;
+    }
+
+    /** @return array{collected_at: string, time: float, duration_ms?: int, metrics: array<string, mixed>, raw?: array<string, mixed>}|null */
     private function load(): ?array
     {
         $file = $this->file();

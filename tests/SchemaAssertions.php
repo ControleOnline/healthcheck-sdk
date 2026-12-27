@@ -13,7 +13,13 @@ trait SchemaAssertions
 {
     private function assertMatchesSchema(string $schema, array $data): void
     {
-        $object = json_decode((string) json_encode($data));
+        $this->assertJsonMatchesSchema($schema, (string) json_encode($data));
+    }
+
+    /** Validates the raw body: decoding to arrays would turn empty objects ({}) into lists. */
+    private function assertJsonMatchesSchema(string $schema, string $json): void
+    {
+        $object = json_decode($json);
         $definition = json_decode((string) file_get_contents(dirname(__DIR__) . '/schema/' . $schema . '.schema.json'));
         $retriever = self::offlineSchemaRetriever();
         $validator = new Validator(new Factory(new SchemaStorage($retriever), $retriever));
