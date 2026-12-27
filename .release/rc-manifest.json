@@ -1,15 +1,21 @@
 {
-  "version": "1.2.0",
+  "version": "1.2.1",
   "rc": 1,
-  "branch": "rc/1.2.0-rc.1",
-  "baseMaster": "080bafa750810741a1fd84dbf15c2ae765ac2c28",
-  "baseTag": "v1.1.1",
+  "branch": "rc/1.2.1-rc.1",
+  "baseMaster": "dcb92e5b5aaa563b0aab922df68ef2dda98cd483",
+  "baseTag": "v1.2.0",
   "tasks": [
-    11
+    14
   ],
   "taskRepository": "ControleOnline/healthcheck-sdk",
   "frozen": true,
   "repositories": {
-    "ControleOnline/healthcheck-sdk": "7ccb7a4abdb39909b13dde4944e19a914d4501ea"
+    "ControleOnline/healthcheck-sdk": "6a267a39da1d19b860bb5c2a1f7cc204eb15496a"
+  },
+  "sources": {
+    "task-14": "73e561893c8d6f0048bb16350866d73d5e69ba25"
+  },
+  "validation": {
+    "rc1": "Pacote agents-brain-community#574 em lote (Kim 24/12): so a renomeacao agents-mcp -> agents-brain-community, sem mudanca de codigo."
   }
 }
