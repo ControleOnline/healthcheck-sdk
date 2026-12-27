@@ -1,0 +1,22 @@
+#!/usr/bin/env php
+<?php
+
+// vendor/bin/healthcheck-metrics [--force] [--config=healthcheck.json] [--file=var/healthcheck-metrics.json]
+// Collects the server metrics into the snapshot read by the health endpoint. Run it every minute (cron);
+// it does nothing when the snapshot is still fresh. Paths are relative to the current directory.
+// Always exits 0.
+
+foreach ([__DIR__ . '/../vendor/autoload.php', __DIR__ . '/../../../autoload.php'] as $autoload) {
+    if (is_file($autoload)) {
+        require $autoload;
+        break;
+    }
+}
+
+use ControleOnline\Healthcheck\Metrics\MetricsStore;
+
+$options = getopt('', ['force', 'config:', 'file:']);
+$store = MetricsStore::fromConfigFile($options['config'] ?? (getcwd() . '/healthcheck.json'), $options['file'] ?? null);
+
+echo $store->refresh(isset($options['force'])) ? "Metrics collected.\n" : "Nothing due.\n";
+exit(0);

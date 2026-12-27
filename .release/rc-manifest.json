@@ -1,0 +1,20 @@
+{
+  "version": "1.2.1",
+  "rc": 2,
+  "branch": "rc/1.2.1-rc.2",
+  "baseMaster": "0a6ad42a444084aa257d5b2a1dbc968f77e1e394",
+  "baseTag": "v1.2.0",
+  "tasks": [
+    20
+  ],
+  "taskRepository": "ControleOnline/healthcheck-sdk",
+  "frozen": true,
+  "repositories": {
+    "ControleOnline/healthcheck-sdk": "d2f7bdea81d65eeb237146c2ebabe90ce5018a41"
+  },
+  "composition": {
+    "task-20": [
+      "6cd37888fef5342e8cb505014bdc46960993efbd"
+    ]
+  }
+}
